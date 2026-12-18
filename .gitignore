@@ -1,0 +1,23 @@
+node_modules/
+.next/
+dist/
+build/
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.DS_Store
+coverage/
+*.log
+
+# Local configuration and student-data imports
+.env
+.env.*
+!.env.example
+*.xlsx
+*.xls
+*.csv
+mayacollage/webadmin/backups/
+mayacollage/webadmin/public/backups/
+mayacollage/lib/features/admin/data/

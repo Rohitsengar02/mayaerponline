@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { pool } from "@/lib/postgres";
+import { query } from "@/lib/postgres";
 import { getCache, setCache } from "@/lib/redis";
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
         }
 
         // 3. PostgreSQL Queries in parallel
-        const pgStudentsPromise = pool.query(`
+        const pgStudentsPromise = query(`
             SELECT 
                 COUNT(*) as total,
                 COUNT(*) FILTER (WHERE student_status = 'Active' OR status = 'Active') as active_count,
@@ -39,11 +39,11 @@ export async function GET(request: NextRequest) {
             return { rows: [{ total: '0', active_count: '0', gross_fees: '0', paid_fees: '0', balance_fees: '0' }] };
         });
 
-        const pgCoursesPromise = pool.query(`
+        const pgCoursesPromise = query(`
             SELECT COUNT(*) as count FROM courses
         `).catch(() => ({ rows: [{ count: '0' }] }));
 
-        const pgBusesPromise = pool.query(`
+        const pgBusesPromise = query(`
             SELECT 
                 COUNT(*) as count, 
                 COALESCE(SUM(capacity), 0) as capacity,
@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
             FROM buses
         `).catch(() => ({ rows: [{ count: '0', capacity: '0', active_buses: '0' }] }));
 
-        const pgCourseDistributionPromise = pool.query(`
+        const pgCourseDistributionPromise = query(`
             SELECT 
                 COALESCE(course_name, 'Other') as name,
                 COUNT(*) as count
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
             LIMIT 7
         `).catch(() => ({ rows: [] }));
 
-        const pgRecentTxnsPromise = pool.query(`
+        const pgRecentTxnsPromise = query(`
             SELECT 
                 ft.id,
                 ft.transaction_id,
@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
             LIMIT 10
         `).catch(() => ({ rows: [] }));
 
-        const pgMonthlyRevenuePromise = pool.query(`
+        const pgMonthlyRevenuePromise = query(`
             SELECT 
                 TO_CHAR(payment_date, 'Mon') as month_name,
                 EXTRACT(MONTH FROM payment_date) as m_num,
@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
             ORDER BY m_num ASC
         `).catch(() => ({ rows: [] }));
 
-        const pgDailyRevenuePromise = pool.query(`
+        const pgDailyRevenuePromise = query(`
             SELECT 
                 TO_CHAR(payment_date, 'DD Mon') as day_name,
                 payment_date::date as p_date,
@@ -106,27 +106,27 @@ export async function GET(request: NextRequest) {
         `).catch(() => ({ rows: [] }));
 
         // Wait for DB connections and queries
-        const staffCount = pool.query('SELECT count(*)::int AS count FROM users')
+        const staffCount = query('SELECT count(*)::int AS count FROM users')
             .then(result => result.rows[0].count);
-        const staffList = pool.query(
+        const staffList = query(
             `SELECT id AS "_id", first_name AS "firstName", last_name AS "lastName",
                     role, profile_photo AS "profilePhoto", status
              FROM users WHERE role IN ('Staff', 'Faculty', 'Office', 'Admin')
              ORDER BY created_at DESC, id LIMIT 5`
         ).then(result => result.rows);
-        const applications = pool.query(
+        const applications = query(
             `SELECT id AS "_id", first_name AS "firstName", last_name AS "lastName",
                     selected_program AS "selectedProgram", status, created_at AS "createdAt"
              FROM applications ORDER BY created_at DESC, id LIMIT 10`
         ).then(result => result.rows);
-        const notices = pool.query(
+        const notices = query(
             `SELECT id AS "_id", title, description, created_at AS "createdAt", target_class AS "targetClass"
              FROM notices ORDER BY created_at DESC, id LIMIT 5`
         ).then(result => result.rows).catch(error => {
             if (error.code === '42P01') return null;
             throw error;
         });
-        const inquiries = pool.query('SELECT count(*)::int AS count FROM inquiries')
+        const inquiries = query('SELECT count(*)::int AS count FROM inquiries')
             .then(result => result.rows[0].count).catch(error => {
                 if (error.code === '42P01') return null;
                 throw error;

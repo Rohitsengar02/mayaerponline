@@ -2,13 +2,14 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { prefetchData, watchWrites } from "@/lib/liveData";
+import { prefetchData, studentProfileUrls, watchWrites } from "@/lib/liveData";
 
 if (typeof window !== "undefined") watchWrites();
 
 // What each page asks for first, spelled exactly as the page requests it.
 const pageData: Record<string, string[]> = {
   "/dashboard": ["/api/reports"],
+  "/dashboard/finance": ["/api/finance/bundle"],
   "/dashboard/students": ["/api/students/directory"],
   "/dashboard/admissions": ["/api/applications", "/api/courses"],
   "/dashboard/academics": ["/api/branches", "/api/courses", "/api/students?view=enrollment", "/api/faculty"],
@@ -63,7 +64,19 @@ export default function LiveData() {
 
   // Start loading when a link is pointed at, before it is clicked.
   useEffect(() => {
+    // A mouse crossing a list should not load every student it passes.
+    let dwell: ReturnType<typeof setTimeout> | undefined;
     const onIntent = (event: Event) => {
+      clearTimeout(dwell);
+      const target = event.target as Element | null;
+      const student = target?.closest?.("[data-student]")?.getAttribute("data-student")
+        ?? (target?.closest?.("a[href]") as HTMLAnchorElement | null)?.pathname.match(/^\/dashboard\/students\/([^/]+)$/)?.[1];
+      if (student && student !== "create" && student !== "promote") {
+        dwell = setTimeout(() => {
+          for (const url of Object.values(studentProfileUrls(student))) void prefetchData(url);
+        }, 120);
+        return;
+      }
       const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!link || link.origin !== location.origin || link.pathname === location.pathname) return;
       pageData[link.pathname]?.forEach(url => void prefetchData(url));
@@ -71,6 +84,7 @@ export default function LiveData() {
     document.addEventListener("pointerover", onIntent, { passive: true });
     document.addEventListener("focusin", onIntent);
     return () => {
+      clearTimeout(dwell);
       document.removeEventListener("pointerover", onIntent);
       document.removeEventListener("focusin", onIntent);
     };

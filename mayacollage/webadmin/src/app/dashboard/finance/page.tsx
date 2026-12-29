@@ -45,10 +45,12 @@ import {
   Check,
   Download
 } from "lucide-react";
-import ReceiptModal from "@/components/ReceiptModal";
+import dynamic from "next/dynamic";
+import { useLiveFetch } from "@/lib/liveData";
 import { applyFeePayment, feeHeadKey, hasFeeData, type FeeHeadPayment } from "@/lib/feeAllocation";
 
-const LOCAL_CACHE_KEY = "mayacollage_finance_master_cache";
+const ReceiptModal = dynamic(() => import("@/components/ReceiptModal"), { ssr: false });
+
 const FINANCE_FILTERS_KEY = "mayacollage_finance_filters_state";
 
 function getInitialFinanceFilter(paramKey: string, storageKey: string, fallback: any) {
@@ -253,6 +255,7 @@ function CollectFeeModalSkeleton() {
 }
 
 export default function FinanceDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<
@@ -410,25 +413,14 @@ export default function FinanceDashboard() {
   };
 
   
-  const syncToLocalCache = (payload: any) => {
-    if (typeof window === "undefined" || !payload) return;
-    try {
-      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(payload));
-      sessionStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(payload));
-    } catch (e) {
-      console.warn("Storage sync error:", e);
-    }
-  };
-
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchData = async (showLoader = false, forceBust = false) => {
     if (showLoader && !stats.totalReceivable) setIsLoading(true);
     if (forceBust) setIsRefreshing(true);
     try {
-      // 1. FAST SINGLE-SHOT BUNDLE (sub-20ms from Upstash Redis)
-      const bundleUrl = forceBust ? "/api/finance/bundle?bust=true" : "/api/finance/bundle";
-      const bundleRes = await fetch(bundleUrl);
+      // 1. Everything the page needs in one request
+      const bundleRes = await liveFetch("/api/finance/bundle", forceBust);
       if (bundleRes.ok) {
         const bundle = await bundleRes.json();
         if (bundle && bundle.stats) {
@@ -442,7 +434,6 @@ export default function FinanceDashboard() {
           setCategories(Array.isArray(bundle.categories) ? bundle.categories : []);
           setAlertsData(bundle.alertsData || { summary: {}, alerts: [], defaulters: [] });
 
-          syncToLocalCache(bundle);
           if (forceBust) showToast("Database refreshed & Redis cache updated!");
           return;
         }
@@ -483,18 +474,6 @@ export default function FinanceDashboard() {
       setCategories(validCategories);
       setAlertsData(validAlerts);
 
-      syncToLocalCache({
-        stats: validStats,
-        transactions: validTxns,
-        payouts: validPayouts,
-        staffList: validStaff,
-        branches: validBranches,
-        courses: validCourses,
-        students: validStudents,
-        categories: validCategories,
-        alertsData: validAlerts,
-        timestamp: Date.now()
-      });
       if (forceBust) showToast("Database refreshed & Redis cache updated!");
     } catch (error) {
       console.error("Failed to fetch finance data", error);
@@ -505,29 +484,7 @@ export default function FinanceDashboard() {
   };
 
   useEffect(() => {
-    // 1. FAST SWR HYDRATION: Check client-side localStorage/sessionStorage first (0ms instant load)
     if (typeof window !== "undefined") {
-      try {
-        const cachedRaw = localStorage.getItem(LOCAL_CACHE_KEY) || sessionStorage.getItem(LOCAL_CACHE_KEY);
-        if (cachedRaw) {
-          const parsed = JSON.parse(cachedRaw);
-          if (parsed && parsed.stats) {
-            setStats(parsed.stats);
-            if (Array.isArray(parsed.transactions)) setTransactions(parsed.transactions);
-            if (Array.isArray(parsed.payouts)) setPayouts(parsed.payouts);
-            if (Array.isArray(parsed.staffList)) setStaffList(parsed.staffList);
-            if (Array.isArray(parsed.branches)) setBranches(parsed.branches);
-            if (Array.isArray(parsed.courses)) setCourses(parsed.courses);
-            if (Array.isArray(parsed.students)) setStudents(parsed.students);
-            if (Array.isArray(parsed.categories)) setCategories(parsed.categories);
-            if (parsed.alertsData) setAlertsData(parsed.alertsData);
-            setIsLoading(false);
-          }
-        }
-      } catch (err) {
-        console.warn("Local storage cache read error:", err);
-      }
-
       // 1b. Restore saved active filters & scroll position (e.g. returning from Student profile)
       try {
         const savedFiltersRaw = sessionStorage.getItem(FINANCE_FILTERS_KEY);
@@ -558,9 +515,12 @@ export default function FinanceDashboard() {
       }
     }
 
-    // 2. Fetch fresh from PostgreSQL & Redis backend
-    fetchData(true);
   }, []);
+
+  // Shows the last copy at once and runs again when newer data arrives
+  useEffect(() => {
+    fetchData(true);
+  }, [live]);
 
   // Check URL parameters to auto-open Collect Fee modal for a specific student
   useEffect(() => {
@@ -3143,6 +3103,7 @@ export default function FinanceDashboard() {
                             >
                               {/* Column 1: Student Details */}
                               <div 
+                                data-student={s._id || s.id}
                                 onClick={() => handleNavigateToStudentProfile(s)}
                                 className="col-span-12 sm:col-span-4 lg:col-span-3 flex items-center gap-3 cursor-pointer group"
                               >
@@ -3228,6 +3189,7 @@ export default function FinanceDashboard() {
                                 </button>
 
                                 <button
+                                  data-student={s._id || s.id}
                                   onClick={() => handleNavigateToStudentProfile(s)}
                                   className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-2xs"
                                 >

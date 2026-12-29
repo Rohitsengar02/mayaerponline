@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type Entry = { body: string; checkedAt: number };
 
 const PREFIX = "maya:live:";
-const MAX_STORED = 400_000; // characters per entry kept across a reload
+const MAX_STORED = 3_500_000; // characters per entry kept across a reload
 const MAX_AGE = 30 * 60_000; // older copies are ignored
 const JUST_CHECKED = 2_000; // do not ask again right after an answer
 const REFERENCE_AGE = 60_000;
@@ -47,8 +47,8 @@ function lookup(url: string): Entry | undefined {
 }
 
 // Older pages keep their own copies of students and fees in browser storage.
-const FEE_COPIES = /^(mayacollage_(finance_master|students)_cache|maya_student_detail_|maya_course_detail_|admin_dashboard_cache|maya_transport_students_cache|maya_students_cache)/;
-const ALL_COPIES = /^(mayacollage_|maya_).*(_cache|_detail_)|^admin_dashboard_cache/;
+const FEE_COPIES = /^(mayacollage_(finance_master|students)_cache|maya_student_detail_|maya_course_detail_|admin_dashboard_cache|maya_transport_students_cache|maya_students_cache|statement_cache_)/;
+const ALL_COPIES = /^(mayacollage_|maya_).*(_cache|_detail_)|^admin_dashboard_cache|^statement_cache_/;
 
 function removeKeys(matches: (key: string) => boolean) {
   for (const area of ["localStorage", "sessionStorage"] as const) {
@@ -135,6 +135,19 @@ export async function referenceFetch(url: string): Promise<Response> {
   return entry && Date.now() - entry.checkedAt < REFERENCE_AGE ? toResponse(entry.body) : load(url);
 }
 
+/** What a student profile loads. The student, receipts and statement skip the server cache. */
+export function studentProfileUrls(id: string) {
+  return {
+    branches: "/api/branches",
+    courses: "/api/courses",
+    student: `/api/students/${id}?refresh=true`,
+    transactions: `/api/finance/transactions?studentId=${id}&refresh=true`,
+    buses: "/api/transport/buses",
+    categories: "/api/finance/categories",
+    statement: `/api/finance/student-account/${id}?nocache=true`
+  };
+}
+
 /** Loads a page's data before it is opened. */
 export function prefetchData(url: string) {
   const entry = lookup(url);
@@ -147,6 +160,8 @@ export function watchWrites() {
   const marked = window as typeof window & { mayaWritesWatched?: boolean };
   if (marked.mayaWritesWatched) return;
   marked.mayaWritesWatched = true;
+  // Earlier versions kept fee records on the computer. Nothing reads them now.
+  removeKeys(key => /^(mayacollage_finance_master_cache|maya_student_detail_)/.test(key));
 
   if ("BroadcastChannel" in window) {
     channel = new BroadcastChannel("maya:writes");

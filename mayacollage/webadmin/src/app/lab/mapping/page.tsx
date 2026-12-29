@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { Loader2, Plus, Trash2, BookOpen } from "lucide-react";
 import dayjs from "dayjs";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function SubjectLabMapping() {
+  const [liveFetch, live] = useLiveFetch();
   const [mappings, setMappings] = useState<any[]>([]);
   const [labs, setLabs] = useState<any[]>([]);
   const [faculty, setFaculty] = useState<any[]>([]);
@@ -22,14 +24,14 @@ export default function SubjectLabMapping() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [live]);
 
   const fetchData = async () => {
     try {
       const [mappingsRes, labsRes, facRes] = await Promise.all([
-        fetch("/api/subject-lab-mapping"),
-        fetch("/api/labs"),
-        fetch("/api/staff")
+        liveFetch("/api/subject-lab-mapping"),
+        liveFetch("/api/labs"),
+        liveFetch("/api/users/staff")
       ]);
       const mData = await mappingsRes.json();
       const lData = await labsRes.json();

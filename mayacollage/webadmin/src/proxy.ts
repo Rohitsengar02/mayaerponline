@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { apiAllowed } from '@/lib/apiAccess';
 
 function verifySession(token: string | undefined) {
   const secret = process.env.JWT_SECRET;
@@ -33,7 +34,7 @@ function isPortalAllowed(role: string, pathname: string): boolean {
   // Admins can access all portals
   if (isAdmin) return true;
 
-  if (pathname.startsWith('/dashboard')) {
+  if (pathname.startsWith('/dashboard') || pathname.startsWith('/academics')) {
     return false; // Only Admin can access main dashboard & user management
   }
 
@@ -49,7 +50,7 @@ function isPortalAllowed(role: string, pathname: string): boolean {
     return r === 'lab' || r === 'lab assistant';
   }
 
-  if (pathname.startsWith('/office')) {
+  if (pathname.startsWith('/office') || pathname.startsWith('/admissions')) {
     return r === 'office' || r === 'accountant';
   }
 
@@ -76,7 +77,7 @@ export function proxy(request: NextRequest) {
   const session = verifySession(request.cookies.get("auth_token")?.value);
   const restrictedDeployment = process.env.WEBADMIN_ADMIN_ONLY === "1";
   const isAdmin = ["admin", "super admin"].includes(session?.role.toLowerCase() || "");
-  if (restrictedDeployment && pathname.startsWith("/backups/") && !isAdmin) {
+  if (pathname.startsWith("/backups/") && !isAdmin) {
     return NextResponse.json({ error: "Access denied" }, { status: 403 });
   }
 
@@ -84,8 +85,16 @@ export function proxy(request: NextRequest) {
     const readRequest = ['GET', 'HEAD', 'OPTIONS'].includes(request.method);
     const sessionRequest = request.method === 'POST' &&
       ['/api/auth/login', '/api/auth/logout'].includes(pathname);
+    // Logout also accepts GET, and must work after a session expires.
+    const publicRequest = sessionRequest || pathname === '/api/auth/logout';
+    if (!publicRequest && !session) {
+      return NextResponse.json({ error: "Please sign in to continue" }, { status: 401 });
+    }
     if (restrictedDeployment && !sessionRequest && !isAdmin) {
       return NextResponse.json({ error: "Administrator access required" }, { status: session ? 403 : 401 });
+    }
+    if (session && !publicRequest && !apiAllowed(session.role, request.method, pathname)) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
     if (process.env.POSTGRES_READ_ONLY === '1' && !readRequest && !sessionRequest) {
       return NextResponse.json({ error: 'This production-data preview is read-only.' }, { status: 403 });
@@ -124,5 +133,7 @@ export const config = {
     '/lab/:path*',
     '/office/:path*',
     '/student/:path*',
+    '/academics/:path*',
+    '/admissions/:path*',
   ],
 };

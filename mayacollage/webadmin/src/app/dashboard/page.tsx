@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
+import { useLiveFetch } from "@/lib/liveData";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { 
@@ -25,14 +27,13 @@ import {
   Sparkles,
   PieChart as PieChartIcon
 } from "lucide-react";
-import { 
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
-  LineChart, Line, PieChart, Pie, Cell
-} from 'recharts';
 
-const LOCAL_CACHE_KEY = "admin_dashboard_cache_v2";
+// The chart library is large, so it loads after the figures are on screen.
+const InflowChart = dynamic(() => import("./Charts").then(module => module.InflowChart), { ssr: false });
+const BreakdownChart = dynamic(() => import("./Charts").then(module => module.BreakdownChart), { ssr: false });
 
 export default function Dashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -56,25 +57,14 @@ export default function Dashboard() {
     return `₹${(amt / 100000).toFixed(2)} L`;
   };
 
-  // Fetch Dashboard data with Stale-While-Revalidate caching
   async function fetchDashboardData(forceRefresh = false) {
     if (forceRefresh) setIsRefreshing(true);
     try {
-      const url = forceRefresh ? "/api/reports?refresh=true" : "/api/reports";
-      const res = await fetch(url);
+      const res = await liveFetch("/api/reports", forceRefresh);
       if (res.ok) {
         const json = await res.json();
         setData(json);
-        setLastUpdated(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-        // Persist to local cache for 0ms instant reload next time
-        try {
-          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify({
-            data: json,
-            timestamp: Date.now()
-          }));
-        } catch {
-          // Ignore storage quota
-        }
+        setLastUpdated(new Date(json.updatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       }
     } catch (error) {
       console.error("Failed to fetch dashboard data:", error);
@@ -85,25 +75,8 @@ export default function Dashboard() {
   }
 
   useEffect(() => {
-    // 1. Instant hydration from client-side local cache (0ms perceived load)
-    try {
-      const cached = localStorage.getItem(LOCAL_CACHE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed && parsed.data) {
-          setData(parsed.data);
-          setLoading(false);
-          const time = new Date(parsed.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-          setLastUpdated(`Cached ${time}`);
-        }
-      }
-    } catch {
-      // Continue to network fetch
-    }
-
-    // 2. Background Revalidation (Network update)
     fetchDashboardData(false);
-  }, []);
+  }, [live]);
 
   const today = new Date().toLocaleDateString('en-US', { 
     month: 'short', 
@@ -375,59 +348,7 @@ export default function Dashboard() {
             </div>
             
             <div className="h-[270px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart 
-                  data={feeChartFilter === "Daily Inflow" ? dailyFees : data?.feeTrendMonthly || []}
-                  margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
-                >
-                  <defs>
-                    <linearGradient id="colorFeeInflow" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.02}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis 
-                    dataKey="name" 
-                    axisLine={false} 
-                    tickLine={false} 
-                    tick={{fill: '#94a3b8', fontSize: 12, fontWeight: 600}} 
-                  />
-                  <YAxis 
-                    axisLine={false} 
-                    tickLine={false} 
-                    tickFormatter={(val) => val >= 100000 ? `₹${(val / 100000).toFixed(1)}L` : val > 0 ? `₹${(val / 1000).toFixed(0)}k` : '₹0'}
-                    tick={{fill: '#94a3b8', fontSize: 11, fontWeight: 600}} 
-                  />
-                  <RechartsTooltip 
-                    content={({ active, payload, label }) => {
-                      if (active && payload && payload.length) {
-                        const val = Number(payload[0].value) || 0;
-                        const item = payload[0].payload;
-                        return (
-                          <div className="bg-slate-900 text-white p-3.5 rounded-2xl shadow-xl border border-slate-800 text-xs space-y-1">
-                            <p className="font-bold text-slate-300">{label}</p>
-                            <p className="text-emerald-400 font-black text-sm">{formatINR(val)}</p>
-                            {item?.count ? (
-                              <p className="text-[11px] text-slate-400 font-medium">{item.count} Verified Receipts</p>
-                            ) : null}
-                          </div>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
-                  <Area 
-                    type="monotone" 
-                    dataKey="amount" 
-                    stroke="#10b981" 
-                    strokeWidth={3} 
-                    fillOpacity={1} 
-                    fill="url(#colorFeeInflow)" 
-                    activeDot={{r: 6, strokeWidth: 0, fill: '#059669'}} 
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+              <InflowChart series={feeChartFilter === "Daily Inflow" ? dailyFees : data?.feeTrendMonthly || []} />
             </div>
           </div>
 
@@ -569,28 +490,7 @@ export default function Dashboard() {
             <p className="text-xs text-slate-400 font-medium mb-4">Realized collection across categories</p>
             
             <div className="h-[210px] w-full relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={feeData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={68}
-                    outerRadius={92}
-                    paddingAngle={3}
-                    dataKey="value"
-                    stroke="none"
-                  >
-                    {feeData.map((entry: any, index: number) => (
-                      <Cell key={`fee-cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <RechartsTooltip 
-                    formatter={(value: any) => [`₹${value} Lakh`, 'Amount']}
-                    contentStyle={{borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'}}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <BreakdownChart series={feeData} kind="fees" />
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                 <span className="text-xl font-black text-slate-800">{formatLakhs(kpis.totalRevenue)}</span>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Collected</span>
@@ -623,28 +523,7 @@ export default function Dashboard() {
             <p className="text-xs text-slate-400 font-medium mb-4">Distribution across 7 active branches</p>
             
             <div className="h-[210px] w-full relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={studentsByCourseData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={68}
-                    outerRadius={92}
-                    paddingAngle={3}
-                    dataKey="value"
-                    stroke="none"
-                  >
-                    {studentsByCourseData.map((entry: any, index: number) => (
-                      <Cell key={`course-cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <RechartsTooltip 
-                    formatter={(value: any) => [`${value} Students`, 'Enrolled']}
-                    contentStyle={{borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'}}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <BreakdownChart series={studentsByCourseData} kind="students" />
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                 <span className="text-xl font-black text-slate-800">{(kpis.totalStudents || 301).toLocaleString()}</span>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Students</span>

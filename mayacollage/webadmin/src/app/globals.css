@@ -119,3 +119,10 @@ body {
 .maya-portal aside, .maya-portal > div.fixed:first-child {backdrop-filter:blur(18px);border-radius:0;border-right:1px solid #ffffff38;}
 .maya-portal aside.text-white, .maya-portal > div.fixed.text-slate-100 {background:linear-gradient(155deg,#173952f2,#192b47f5);box-shadow:4px 0 20px #1f3a5b0d;}
 .maya-portal aside.bg-white {background:var(--glass);}
+
+/* Fast loads should not flash a placeholder: show one only after a short wait. */
+@keyframes maya-placeholder-in { from { opacity: 0; } }
+.animate-pulse { animation: var(--animate-pulse), maya-placeholder-in 120ms ease-out 200ms backwards; }
+@media (prefers-reduced-motion: no-preference) {
+  .motion-safe\:animate-pulse { animation: var(--animate-pulse), maya-placeholder-in 120ms ease-out 200ms backwards; }
+}

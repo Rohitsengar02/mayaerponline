@@ -10,11 +10,14 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    // Student profiles always ask for current receipts.
+    const refresh = searchParams.get("refresh") === "true";
+    searchParams.delete("refresh");
     const queryString = searchParams.toString() || 'all';
     const cacheKey = `fee:transactions:${queryString}`;
 
     // 1. Try Redis cache (30 min TTL)
-    const cachedTxns = await getCache(cacheKey);
+    const cachedTxns = refresh ? null : await getCache(cacheKey);
     if (cachedTxns) {
       return NextResponse.json(cachedTxns, {
         headers: { "X-Cache-Source": "Upstash-Redis" }
